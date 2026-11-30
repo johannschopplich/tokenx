@@ -15,7 +15,9 @@ describe('tokenx CLI as a child process', () => {
   it('exits successfully when the count is within --limit', async () => {
     const directory = createDirectory({ 'sample.txt': 'hello world' })
 
-    const { stdout, exitCode } = await runCliProcess(['sample.txt', '--limit', '10000'], { cwd: directory })
+    const { stdout, exitCode } = await runCliProcess(['sample.txt', '--limit', '10000'], {
+      cwd: directory,
+    })
 
     expect(exitCode).toBe(0)
     expect(stdout).toMatch(/^\d+\n$/)
@@ -35,9 +37,13 @@ describe('tokenx CLI as a child process', () => {
     // Long names so the table outgrows the 64 kB pipe buffer, which is where a
     // count that exits before stdout drains loses its tail.
     const names = Array.from({ length: 400 }, (_, index) => `${'padding-'.repeat(24)}${index}.txt`)
-    const directory = createDirectory(Object.fromEntries(names.map(name => [name, 'hello world'])))
+    const directory = createDirectory(
+      Object.fromEntries(names.map((name) => [name, 'hello world'])),
+    )
 
-    const { stdout, exitCode } = await runCliProcess(['count', ...names, '--limit', '0'], { cwd: directory })
+    const { stdout, exitCode } = await runCliProcess(['count', ...names, '--limit', '0'], {
+      cwd: directory,
+    })
     const rows = stdout.trimEnd().split('\n')
 
     expect(exitCode).toBe(2)

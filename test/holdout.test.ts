@@ -25,11 +25,17 @@ const MAX_HOLDOUT_DEVIATION = 15
 
 describe('accuracy against texts held out of calibration', () => {
   it(`deviates less than ${MAX_HOLDOUT_DEVIATION}% for each text`, async () => {
-    const deviations = Object.fromEntries(await Promise.all(
-      HOLDOUT_SAMPLES.map(async sample => [sample.description, await measureDeviation(sample.file)] as const),
-    ))
+    const deviations = Object.fromEntries(
+      await Promise.all(
+        HOLDOUT_SAMPLES.map(
+          async (sample) => [sample.description, await measureDeviation(sample.file)] as const,
+        ),
+      ),
+    )
 
-    expect(Object.values(deviations).filter(deviation => Math.abs(deviation) >= MAX_HOLDOUT_DEVIATION)).toEqual([])
+    expect(
+      Object.values(deviations).filter((deviation) => Math.abs(deviation) >= MAX_HOLDOUT_DEVIATION),
+    ).toEqual([])
     // A retune that moves the holdout shows up in the same diff, even within the bound.
     expect(deviations).toMatchInlineSnapshot(`
       {

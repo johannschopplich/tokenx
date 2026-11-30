@@ -12,8 +12,7 @@ export function isWithinTokenLimit(
   let tokenCount = 0
   for (const segmentEstimate of walkSegments(text, options)) {
     tokenCount += segmentEstimate.tokenCount
-    if (tokenCount > tokenLimit)
-      return false
+    if (tokenCount > tokenLimit) return false
   }
 
   return tokenCount <= tokenLimit
@@ -21,8 +20,7 @@ export function isWithinTokenLimit(
 
 /** Estimates the number of tokens in a text string using heuristic rules. */
 export function estimateTokenCount(text?: string, options: TokenEstimationOptions = {}): number {
-  if (!text)
-    return 0
+  if (!text) return 0
 
   let tokenCount = 0
   for (const segmentEstimate of walkSegments(text, options)) {
@@ -39,8 +37,7 @@ export function sliceByTokens(
   end?: number,
   options: TokenEstimationOptions = {},
 ): string {
-  if (!text)
-    return ''
+  if (!text) return ''
 
   // Negative indices resolve against the total count, which is only known
   // after a full walk – buffer it instead of walking twice.
@@ -54,28 +51,26 @@ export function sliceByTokens(
     segmentEstimates = bufferedEstimates
   }
 
-  const normalizedStart = start < 0
-    ? Math.max(0, totalTokens + start)
-    : Math.max(0, start)
-  const normalizedEnd = end === undefined
-    ? Infinity
-    : end < 0
-      ? Math.max(0, totalTokens + end)
-      : end
+  const normalizedStart = start < 0 ? Math.max(0, totalTokens + start) : Math.max(0, start)
+  const normalizedEnd =
+    end === undefined ? Infinity : end < 0 ? Math.max(0, totalTokens + end) : end
 
-  if (normalizedStart >= normalizedEnd)
-    return ''
+  if (normalizedStart >= normalizedEnd) return ''
 
   const parts: string[] = []
   let currentTokenPos = 0
 
   for (const { segment, tokenCount } of segmentEstimates) {
-    if (currentTokenPos >= normalizedEnd)
-      break
+    if (currentTokenPos >= normalizedEnd) break
 
-    const extracted = extractSegmentPart(segment, currentTokenPos, tokenCount, normalizedStart, normalizedEnd)
-    if (extracted)
-      parts.push(extracted)
+    const extracted = extractSegmentPart(
+      segment,
+      currentTokenPos,
+      tokenCount,
+      normalizedStart,
+      normalizedEnd,
+    )
+    if (extracted) parts.push(extracted)
     currentTokenPos += tokenCount
   }
 
@@ -87,8 +82,7 @@ export function splitByTokens(
   tokensPerChunk: number,
   options: SplitByTokensOptions = {},
 ): string[] {
-  if (!text || tokensPerChunk <= 0)
-    return []
+  if (!text || tokensPerChunk <= 0) return []
 
   // The break below caps the overlap's tokens; the clamp also ends the walk at
   // that cap, before it collects zero-token whitespace.
@@ -118,8 +112,7 @@ export function splitByTokens(
           const overlapCandidate = currentChunk[i]!
           // Overlap that reaches the target would close the next chunk at once,
           // repeating a long segment chunk after chunk.
-          if (overlapTokenCount + overlapCandidate.tokenCount >= tokensPerChunk)
-            break
+          if (overlapTokenCount + overlapCandidate.tokenCount >= tokensPerChunk) break
 
           overlapSegments.unshift(overlapCandidate)
           overlapTokenCount += overlapCandidate.tokenCount
@@ -127,16 +120,14 @@ export function splitByTokens(
 
         currentChunk = overlapSegments
         currentTokenCount = overlapTokenCount
-      }
-      else {
+      } else {
         currentChunk = []
         currentTokenCount = 0
       }
     }
   }
 
-  if (currentChunk.length > 0 && hasUnchunkedSegments)
-    chunks.push(joinSegments(currentChunk))
+  if (currentChunk.length > 0 && hasUnchunkedSegments) chunks.push(joinSegments(currentChunk))
 
   return chunks
 }
@@ -157,25 +148,22 @@ function extractSegmentPart(
   targetEnd: number,
 ): string {
   if (segmentTokenCount === 0) {
-    return segmentTokenStart >= targetStart && segmentTokenStart < targetEnd
-      ? segment
-      : ''
+    return segmentTokenStart >= targetStart && segmentTokenStart < targetEnd ? segment : ''
   }
 
   const segmentTokenEnd = segmentTokenStart + segmentTokenCount
-  if (segmentTokenStart >= targetEnd || segmentTokenEnd <= targetStart)
-    return ''
+  if (segmentTokenStart >= targetEnd || segmentTokenEnd <= targetStart) return ''
 
   const overlapStart = Math.max(0, targetStart - segmentTokenStart)
   const overlapEnd = Math.min(segmentTokenCount, targetEnd - segmentTokenStart)
 
-  if (overlapStart === 0 && overlapEnd === segmentTokenCount)
-    return segment
+  if (overlapStart === 0 && overlapEnd === segmentTokenCount) return segment
 
   // Code points rather than UTF-16 units, so a cut never splits a surrogate
   // pair. Both ends round the same way, so adjacent slices meet without a gap
   // or a repeated character.
   const characters = Array.from(segment)
-  const toCharacterIndex = (tokenOffset: number) => Math.round((tokenOffset / segmentTokenCount) * characters.length)
+  const toCharacterIndex = (tokenOffset: number) =>
+    Math.round((tokenOffset / segmentTokenCount) * characters.length)
   return characters.slice(toCharacterIndex(overlapStart), toCharacterIndex(overlapEnd)).join('')
 }

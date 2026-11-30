@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  estimateTokenCount,
-  isWithinTokenLimit,
-  sliceByTokens,
-  splitByTokens,
-} from '../src/index'
+import { estimateTokenCount, isWithinTokenLimit, sliceByTokens, splitByTokens } from '../src/index'
 import { DEFAULT_LANGUAGE_CONFIGS } from '../src/segments'
 
 /**
@@ -14,15 +9,14 @@ import { DEFAULT_LANGUAGE_CONFIGS } from '../src/segments'
  * these tests.
  */
 const FIXED_OPTIONS = {
-  languageConfigs: [
-    { pattern: /\S/, averageCharsPerToken: 4 },
-  ],
+  languageConfigs: [{ pattern: /\S/, averageCharsPerToken: 4 }],
 }
 
 /** Every word costs one token, so slice boundaries land between words. */
 const SINGLE_TOKEN_WORDS = 'The old cat sat on a warm red mat.'
 /** The long words cost several tokens each, so slice boundaries land inside them. */
-const MULTI_TOKEN_WORDS = 'Die pünktlich gewünschte Trüffelfüllung im übergestülpten Würzkümmel-Würfel ist kümmerlich und dürfte fürderhin zu Rüffeln in Hülle und Fülle führen.'
+const MULTI_TOKEN_WORDS =
+  'Die pünktlich gewünschte Trüffelfüllung im übergestülpten Würzkümmel-Würfel ist kümmerlich und dürfte fürderhin zu Rüffeln in Hülle und Fülle führen.'
 
 describe('estimateTokenCount', () => {
   it('returns zero for empty input', () => {
@@ -96,9 +90,7 @@ describe('estimateTokenCount', () => {
     it('lets custom language configs take precedence over the CJK script rates', () => {
       const input = '你好世界你好世界'
       const customOptions = {
-        languageConfigs: [
-          { pattern: /[\u4E00-\u9FFF]/, averageCharsPerToken: 2 },
-        ],
+        languageConfigs: [{ pattern: /[\u4E00-\u9FFF]/, averageCharsPerToken: 2 }],
       }
 
       expect(estimateTokenCount(input, customOptions)).toBe(4)
@@ -108,9 +100,7 @@ describe('estimateTokenCount', () => {
     it('keeps the built-in language configs alongside custom ones', () => {
       const input = 'Gregor erwachte aus unruhigen Träumen über seinem Bett.'
       const arabicOptions = {
-        languageConfigs: [
-          { pattern: /\p{Script=Arabic}/u, averageCharsPerToken: 2 },
-        ],
+        languageConfigs: [{ pattern: /\p{Script=Arabic}/u, averageCharsPerToken: 2 }],
       }
 
       expect(estimateTokenCount(input, arabicOptions)).toBe(estimateTokenCount(input))
@@ -118,9 +108,12 @@ describe('estimateTokenCount', () => {
     })
 
     it('matches no ASCII character with a built-in language config', () => {
-      const asciiCharacters = Array.from({ length: 0x80 }, (_, codePoint) => String.fromCharCode(codePoint))
-      const matchingCharacters = asciiCharacters.filter(character =>
-        DEFAULT_LANGUAGE_CONFIGS.some(config => character.search(config.pattern) !== -1))
+      const asciiCharacters = Array.from({ length: 0x80 }, (_, codePoint) =>
+        String.fromCharCode(codePoint),
+      )
+      const matchingCharacters = asciiCharacters.filter((character) =>
+        DEFAULT_LANGUAGE_CONFIGS.some((config) => character.search(config.pattern) !== -1),
+      )
 
       expect(matchingCharacters).toEqual([])
     })
@@ -128,25 +121,21 @@ describe('estimateTokenCount', () => {
     it('ignores stateful regex flags in language configs', () => {
       const input = 'éléphant éléphant éléphant éléphant'
       const statefulOptions = {
-        languageConfigs: [
-          { pattern: /[éè]/g, averageCharsPerToken: 3 },
-        ],
+        languageConfigs: [{ pattern: /[éè]/g, averageCharsPerToken: 3 }],
       }
       const statelessOptions = {
-        languageConfigs: [
-          { pattern: /[éè]/, averageCharsPerToken: 3 },
-        ],
+        languageConfigs: [{ pattern: /[éè]/, averageCharsPerToken: 3 }],
       }
 
-      expect(estimateTokenCount(input, statefulOptions)).toBe(estimateTokenCount(input, statelessOptions))
+      expect(estimateTokenCount(input, statefulOptions)).toBe(
+        estimateTokenCount(input, statelessOptions),
+      )
     })
 
     it('applies custom language configs that only match ASCII', () => {
       const input = 'hello world hello world'
       const asciiOptions = {
-        languageConfigs: [
-          { pattern: /[aeiou]/, averageCharsPerToken: 2 },
-        ],
+        languageConfigs: [{ pattern: /[aeiou]/, averageCharsPerToken: 2 }],
       }
 
       expect(estimateTokenCount(input, asciiOptions)).toBeGreaterThan(estimateTokenCount(input))
@@ -160,8 +149,8 @@ describe('isWithinTokenLimit', () => {
   })
 
   it('returns false when the input exceeds the token limit', () => {
-    const input
-      = 'This is a much longer input that should exceed the token limit set for this test case.'
+    const input =
+      'This is a much longer input that should exceed the token limit set for this test case.'
     expect(isWithinTokenLimit(input, 10)).toBe(false)
   })
 
@@ -212,28 +201,36 @@ describe('sliceByTokens', () => {
     }
   })
 
-  it('never splits an emoji\'s surrogate pair', () => {
+  it("never splits an emoji's surrogate pair", () => {
     const emoji = '😀😀😀'
     // More tokens than emoji, so token boundaries fall inside an emoji rather
     // than between two – a one-token slice may come out empty, never as half.
     const emojiOptions = {
-      languageConfigs: [
-        { pattern: /\p{Extended_Pictographic}/u, averageCharsPerToken: 0.75 },
-      ],
+      languageConfigs: [{ pattern: /\p{Extended_Pictographic}/u, averageCharsPerToken: 0.75 }],
     }
-    const oneTokenSlices = [0, 1, 2, 3].map(start => sliceByTokens(emoji, start, start + 1, emojiOptions))
+    const oneTokenSlices = [0, 1, 2, 3].map((start) =>
+      sliceByTokens(emoji, start, start + 1, emojiOptions),
+    )
 
     expect(oneTokenSlices).toEqual(['😀', '😀', '', '😀'])
   })
 
   it('cuts inside a segment when the boundary falls mid-word', () => {
-    expect(sliceByTokens(MULTI_TOKEN_WORDS, 0, 3, FIXED_OPTIONS)).toMatchInlineSnapshot(`"Die pünktl"`)
-    expect(sliceByTokens(MULTI_TOKEN_WORDS, 5, 10, FIXED_OPTIONS)).toMatchInlineSnapshot(`"ünschte Trüffelfüll"`)
+    expect(sliceByTokens(MULTI_TOKEN_WORDS, 0, 3, FIXED_OPTIONS)).toMatchInlineSnapshot(
+      `"Die pünktl"`,
+    )
+    expect(sliceByTokens(MULTI_TOKEN_WORDS, 5, 10, FIXED_OPTIONS)).toMatchInlineSnapshot(
+      `"ünschte Trüffelfüll"`,
+    )
   })
 
   it('counts back from the end for negative indices', () => {
-    expect(sliceByTokens(MULTI_TOKEN_WORDS, -3, undefined, FIXED_OPTIONS)).toMatchInlineSnapshot(`" führen."`)
-    expect(sliceByTokens(MULTI_TOKEN_WORDS, -8, -3, FIXED_OPTIONS)).toMatchInlineSnapshot(`" Hülle und Fülle"`)
+    expect(sliceByTokens(MULTI_TOKEN_WORDS, -3, undefined, FIXED_OPTIONS)).toMatchInlineSnapshot(
+      `" führen."`,
+    )
+    expect(sliceByTokens(MULTI_TOKEN_WORDS, -8, -3, FIXED_OPTIONS)).toMatchInlineSnapshot(
+      `" Hülle und Fülle"`,
+    )
 
     const withoutLastTwo = sliceByTokens(MULTI_TOKEN_WORDS, 0, -2, FIXED_OPTIONS)
     expect(MULTI_TOKEN_WORDS.startsWith(withoutLastTwo)).toBe(true)
@@ -273,12 +270,7 @@ describe('splitByTokens', () => {
 
   it('repeats about overlap tokens from the end of a chunk at the start of the next', () => {
     const chunks = splitByTokens('aaaa bbbb cccc dddd eeee', 2, { overlap: 1 })
-    expect(chunks).toEqual([
-      'aaaa bbbb',
-      'bbbb cccc',
-      'cccc dddd',
-      'dddd eeee',
-    ])
+    expect(chunks).toEqual(['aaaa bbbb', 'bbbb cccc', 'cccc dddd', 'dddd eeee'])
   })
 
   it('returns an empty array for empty input', () => {
@@ -303,7 +295,8 @@ describe('splitByTokens', () => {
   })
 
   it('splits Chinese text after a fullwidth comma', () => {
-    const chinese = '采收的成熟咖啡果会经过剥离果肉的初步加工，再经过烘焙的工序，而成为能制作咖啡的咖啡豆。'
+    const chinese =
+      '采收的成熟咖啡果会经过剥离果肉的初步加工，再经过烘焙的工序，而成为能制作咖啡的咖啡豆。'
 
     expect(splitByTokens(chinese, 10)).toEqual([
       '采收的成熟咖啡果会经过剥离果肉的初步加工，',
@@ -318,9 +311,13 @@ describe('splitByTokens', () => {
 
   it('never repeats a segment that fills a chunk on its own as overlap', () => {
     const longWord = 'a'.repeat(70)
-    const chunks = splitByTokens(`one two three four five six ${longWord} seven eight nine ten eleven`, 10, { overlap: 2 })
+    const chunks = splitByTokens(
+      `one two three four five six ${longWord} seven eight nine ten eleven`,
+      10,
+      { overlap: 2 },
+    )
 
-    expect(chunks.filter(chunk => chunk.includes(longWord))).toHaveLength(1)
+    expect(chunks.filter((chunk) => chunk.includes(longWord))).toHaveLength(1)
   })
 
   it('clamps overlap below the target chunk size', () => {

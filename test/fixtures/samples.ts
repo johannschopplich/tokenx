@@ -71,6 +71,8 @@ export const BENCHMARK_SAMPLES: BenchmarkSample[] = [
 ]
 
 export async function readSampleText(sample: BenchmarkSample): Promise<string> {
-  const contents = await Promise.all(sample.input.files.map(file => readFile(join(rootDir, file), 'utf-8')))
+  const contents = await Promise.all(
+    sample.input.files.map((file) => readFile(join(rootDir, file), 'utf-8')),
+  )
   return contents.join('')
 }

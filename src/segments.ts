@@ -9,11 +9,14 @@ const PATTERNS = {
   punctuation: /[.,!?;(){}[\]<>:/\\|@#$%^&*+=`~_"-]/,
   // Ideographic and fullwidth punctuation – Chinese and Japanese put no spaces
   // between words, so without it a whole paragraph would form a single segment.
-  cjkPunctuation: /[\u3001-\u3003\u3008-\u3011\u3014-\u301F\u3030\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/,
+  cjkPunctuation:
+    /[\u3001-\u3003\u3008-\u3011\u3014-\u301F\u3030\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/,
   lowercaseWord: /^[a-z]+$/,
 } as const
 
-const TOKEN_SPLIT_PATTERN = new RegExp(`(\\s+|${PATTERNS.punctuation.source}+|${PATTERNS.cjkPunctuation.source}+)`)
+const TOKEN_SPLIT_PATTERN = new RegExp(
+  `(\\s+|${PATTERNS.punctuation.source}+|${PATTERNS.cjkPunctuation.source}+)`,
+)
 
 // All ratios are calibrated against OpenAI's o200k_base encoding.
 const DEFAULT_CHARS_PER_TOKEN = 7
@@ -37,7 +40,10 @@ export const DEFAULT_LANGUAGE_CONFIGS: LanguageConfig[] = [
   { pattern: /[\u03AC-\u03CE]/i, averageCharsPerToken: 3 },
   // Anchored to pure emoji runs – symbols like ™ are Extended_Pictographic
   // too, and an unanchored match would misprice the whole attached word.
-  { pattern: /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}]*$/u, averageCharsPerToken: 0.9 },
+  {
+    pattern: /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}]*$/u,
+    averageCharsPerToken: 0.9,
+  },
 ]
 
 export interface SegmentEstimate {
@@ -50,9 +56,11 @@ export interface SegmentEstimate {
  * concatenate back to the original text; whitespace segments count zero
  * tokens unless they carry structure (indentation or blank lines).
  */
-export function* walkSegments(text: string, options: TokenEstimationOptions = {}): Generator<SegmentEstimate> {
-  if (!text)
-    return
+export function* walkSegments(
+  text: string,
+  options: TokenEstimationOptions = {},
+): Generator<SegmentEstimate> {
+  if (!text) return
 
   const resolvedOptions = resolveOptions(options)
 
@@ -97,16 +105,15 @@ function estimateSegmentTokens(
 ): number {
   if (PATTERNS.whitespace.test(segment)) {
     // Indentation and blank lines cost a token in o200k.
-    if (PATTERNS.structuredWhitespace.test(segment))
-      return 1
+    if (PATTERNS.structuredWhitespace.test(segment)) return 1
 
     // Whitespace without a line break always merges. A line break merges into
     // a preceding punctuation token but stands on its own after a word.
-    if (!segment.includes('\n'))
-      return 0
+    if (!segment.includes('\n')) return 0
 
     const previousCharacter = previousSegment.slice(-1)
-    return PATTERNS.punctuation.test(previousCharacter) || PATTERNS.cjkPunctuation.test(previousCharacter)
+    return PATTERNS.punctuation.test(previousCharacter) ||
+      PATTERNS.cjkPunctuation.test(previousCharacter)
       ? 0
       : 1
   }
@@ -142,7 +149,10 @@ function estimateSegmentTokens(
   // o200k merges common lowercase words of up to eight characters into a
   // single token. The lowercase gate keeps capitalized compounds and scripts
   // without a built-in rule at the default ratio.
-  if (segment.length <= LOWERCASE_WORD_SINGLE_TOKEN_LENGTH && PATTERNS.lowercaseWord.test(segment)) {
+  if (
+    segment.length <= LOWERCASE_WORD_SINGLE_TOKEN_LENGTH &&
+    PATTERNS.lowercaseWord.test(segment)
+  ) {
     return 1
   }
 
@@ -153,7 +163,10 @@ function estimateSegmentTokens(
   return Math.ceil(segment.length / defaultCharsPerToken)
 }
 
-function findLanguageCharsPerToken(segment: string, languageConfigs: LanguageConfig[]): number | undefined {
+function findLanguageCharsPerToken(
+  segment: string,
+  languageConfigs: LanguageConfig[],
+): number | undefined {
   for (const config of languageConfigs) {
     // `search` instead of `test`: it ignores `lastIndex`, so stateful flags
     // (`/g`, `/y`) on user-supplied patterns can't skew matching.
@@ -175,27 +188,26 @@ function estimateCjkTokens(segment: string): number {
   for (const character of segment) {
     const codePoint = character.codePointAt(0)!
 
-    if (codePoint >= 0x3040 && codePoint <= 0x30FF)
-      kanaCount++
-    else if (isHangulCodePoint(codePoint))
-      hangulCount++
-    else
-      hanziCount++
+    if (codePoint >= 0x3040 && codePoint <= 0x30ff) kanaCount++
+    else if (isHangulCodePoint(codePoint)) hangulCount++
+    else hanziCount++
   }
 
   // One rounding for the whole segment: rounding each script on its own would
   // charge a token for every script boundary in mixed CJK text.
   return Math.ceil(
-    hanziCount / HANZI_CHARS_PER_TOKEN
-    + kanaCount / KANA_CHARS_PER_TOKEN
-    + hangulCount / HANGUL_CHARS_PER_TOKEN,
+    hanziCount / HANZI_CHARS_PER_TOKEN +
+      kanaCount / KANA_CHARS_PER_TOKEN +
+      hangulCount / HANGUL_CHARS_PER_TOKEN,
   )
 }
 
 function isHangulCodePoint(codePoint: number): boolean {
-  return (codePoint >= 0xAC00 && codePoint <= 0xD7AF)
-    || (codePoint >= 0x1100 && codePoint <= 0x11FF)
-    || (codePoint >= 0x3130 && codePoint <= 0x318F)
-    || (codePoint >= 0xA960 && codePoint <= 0xA97F)
-    || (codePoint >= 0xD7B0 && codePoint <= 0xD7FF)
+  return (
+    (codePoint >= 0xac00 && codePoint <= 0xd7af) ||
+    (codePoint >= 0x1100 && codePoint <= 0x11ff) ||
+    (codePoint >= 0x3130 && codePoint <= 0x318f) ||
+    (codePoint >= 0xa960 && codePoint <= 0xa97f) ||
+    (codePoint >= 0xd7b0 && codePoint <= 0xd7ff)
+  )
 }

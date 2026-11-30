@@ -2,7 +2,8 @@ import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mockStdin, runCli, useTemporaryDirectories } from './utils.ts'
 
-const SAMPLE = 'The quick brown fox jumps over the lazy dog, and then the dog jumps right back over the fox again.'
+const SAMPLE =
+  'The quick brown fox jumps over the lazy dog, and then the dog jumps right back over the fox again.'
 
 const createDirectory = useTemporaryDirectories()
 
@@ -11,9 +12,7 @@ describe('tokenx CLI', () => {
     it('counts a file given without a subcommand', async () => {
       const directory = createDirectory({ 'sample.txt': SAMPLE })
 
-      const { stdout } = await runCli([
-        path.join(directory, 'sample.txt'),
-      ])
+      const { stdout } = await runCli([path.join(directory, 'sample.txt')])
 
       expect(stdout).toMatch(/^\d+\n$/)
     })
@@ -29,7 +28,9 @@ describe('tokenx CLI', () => {
     it('counts more tokens for a lower --chars-per-token', async () => {
       // Capitalized, long words fall through to the default ratio – lowercase
       // words of up to eight characters are priced at one token regardless.
-      const directory = createDirectory({ 'sample.txt': 'Extraordinarily Complicated Documentation' })
+      const directory = createDirectory({
+        'sample.txt': 'Extraordinarily Complicated Documentation',
+      })
       const samplePath = path.join(directory, 'sample.txt')
 
       const coarseResult = await runCli([samplePath, '--chars-per-token', '20'])
@@ -39,7 +40,9 @@ describe('tokenx CLI', () => {
     })
 
     it('accepts a decimal --chars-per-token', async () => {
-      const directory = createDirectory({ 'sample.txt': 'Extraordinarily Complicated Documentation' })
+      const directory = createDirectory({
+        'sample.txt': 'Extraordinarily Complicated Documentation',
+      })
 
       const { stdout } = await runCli([
         path.join(directory, 'sample.txt'),
@@ -59,7 +62,10 @@ describe('tokenx CLI', () => {
 
       const { stdout } = await runCli(['count', 'a.txt', 'b.txt'], { cwd: directory })
 
-      const rows = stdout.trimEnd().split('\n').map(row => row.trim().split(/\s+/))
+      const rows = stdout
+        .trimEnd()
+        .split('\n')
+        .map((row) => row.trim().split(/\s+/))
       const [, totalValue] = rows.at(-1)!
       const perInputCounts = rows.slice(0, -1).map(([, count]) => Number(count))
 
@@ -75,20 +81,27 @@ describe('tokenx CLI', () => {
 
       const { stdout } = await runCli(['count', 'a.txt', 'b.txt', '--json'], { cwd: directory })
 
-      const report = JSON.parse(stdout) as { inputs: { label: string, tokenCount: number }[], total: number }
+      const report = JSON.parse(stdout) as {
+        inputs: { label: string; tokenCount: number }[]
+        total: number
+      }
 
-      expect(report.inputs.map(input => input.label)).toEqual(['a.txt', 'b.txt'])
+      expect(report.inputs.map((input) => input.label)).toEqual(['a.txt', 'b.txt'])
       expect(report.total).toBe(report.inputs[0]!.tokenCount + report.inputs[1]!.tokenCount)
     })
 
     it('expands a glob pattern into the matching files in path order', async () => {
-      const directory = createDirectory({ 'notes/b.md': SAMPLE, 'notes/a.md': SAMPLE, 'notes/nested/c.md': SAMPLE })
+      const directory = createDirectory({
+        'notes/b.md': SAMPLE,
+        'notes/a.md': SAMPLE,
+        'notes/nested/c.md': SAMPLE,
+      })
 
       const { stdout, exitCode } = await runCli(['count', 'notes/*', '--json'], { cwd: directory })
 
       expect(exitCode).toBe(0)
       const report = JSON.parse(stdout) as { inputs: { label: string }[] }
-      expect(report.inputs.map(input => input.label)).toEqual([
+      expect(report.inputs.map((input) => input.label)).toEqual([
         path.join('notes', 'a.md'),
         path.join('notes', 'b.md'),
       ])
@@ -100,17 +113,19 @@ describe('tokenx CLI', () => {
       const { stdout } = await runCli(['count', './a.txt', '*.txt', '--json'], { cwd: directory })
 
       const report = JSON.parse(stdout) as { inputs: { label: string }[] }
-      expect(report.inputs.map(input => input.label)).toEqual(['a.txt'])
+      expect(report.inputs.map((input) => input.label)).toEqual(['a.txt'])
     })
 
     it('counts notes[1].md as a literal path rather than a pattern', async () => {
       const directory = createDirectory({ 'notes[1].md': SAMPLE })
 
-      const { stdout, exitCode } = await runCli(['count', 'notes[1].md', '--json'], { cwd: directory })
+      const { stdout, exitCode } = await runCli(['count', 'notes[1].md', '--json'], {
+        cwd: directory,
+      })
 
       expect(exitCode).toBe(0)
       const report = JSON.parse(stdout) as { inputs: { label: string }[] }
-      expect(report.inputs.map(input => input.label)).toEqual(['notes[1].md'])
+      expect(report.inputs.map((input) => input.label)).toEqual(['notes[1].md'])
     })
 
     it('prints the count before failing the run over --limit', async () => {
@@ -131,12 +146,7 @@ describe('tokenx CLI', () => {
     it('prints a prefix of the input for a leading token range', async () => {
       const directory = createDirectory({ 'sample.txt': SAMPLE })
 
-      const { stdout } = await runCli([
-        'slice',
-        path.join(directory, 'sample.txt'),
-        '--end',
-        '5',
-      ])
+      const { stdout } = await runCli(['slice', path.join(directory, 'sample.txt'), '--end', '5'])
       const sliced = readSlice(stdout)
 
       expect(sliced.length).toBeGreaterThan(0)
@@ -165,12 +175,7 @@ describe('tokenx CLI', () => {
     it('splits an input into chunks that rejoin into the original', async () => {
       const directory = createDirectory({ 'sample.txt': SAMPLE })
 
-      const { stdout } = await runCli([
-        'split',
-        path.join(directory, 'sample.txt'),
-        '--size',
-        '5',
-      ])
+      const { stdout } = await runCli(['split', path.join(directory, 'sample.txt'), '--size', '5'])
       const chunks = JSON.parse(stdout) as string[]
 
       expect(chunks.length).toBeGreaterThan(1)
@@ -226,10 +231,7 @@ describe('tokenx CLI', () => {
     it('rejects a --limit left without a value rather than ignoring it', async () => {
       const directory = createDirectory({ 'sample.txt': SAMPLE })
 
-      const { stderr, exitCode } = await runCli([
-        path.join(directory, 'sample.txt'),
-        '--limit',
-      ])
+      const { stderr, exitCode } = await runCli([path.join(directory, 'sample.txt'), '--limit'])
 
       expect(stderr).toContain('--limit')
       expect(exitCode).toBe(1)
@@ -293,9 +295,7 @@ describe('tokenx CLI', () => {
     it('reports a missing input file', async () => {
       const directory = createDirectory()
 
-      const { stderr, exitCode } = await runCli([
-        path.join(directory, 'missing.txt'),
-      ])
+      const { stderr, exitCode } = await runCli([path.join(directory, 'missing.txt')])
 
       expect(stderr).toContain('Cannot read `')
       expect(stderr).toContain('missing.txt')
@@ -305,7 +305,9 @@ describe('tokenx CLI', () => {
     it('rejects a glob pattern matching several files for slice', async () => {
       const directory = createDirectory({ 'notes/a.md': SAMPLE, 'notes/b.md': SAMPLE })
 
-      const { stderr, exitCode } = await runCli(['slice', 'notes/*.md', '--end', '5'], { cwd: directory })
+      const { stderr, exitCode } = await runCli(['slice', 'notes/*.md', '--end', '5'], {
+        cwd: directory,
+      })
 
       expect(stderr).toContain('Expected a single input')
       expect(exitCode).toBe(1)
@@ -333,11 +335,7 @@ describe('tokenx CLI', () => {
     it('rejects stdin alongside file paths', async () => {
       const directory = createDirectory({ 'sample.txt': SAMPLE })
 
-      const { stderr, exitCode } = await runCli([
-        'count',
-        '-',
-        path.join(directory, 'sample.txt'),
-      ])
+      const { stderr, exitCode } = await runCli(['count', '-', path.join(directory, 'sample.txt')])
 
       expect(stderr).toContain('stdin')
       expect(exitCode).toBe(1)
@@ -357,8 +355,7 @@ function readSlice(stdout: string): string {
 /** Longest run of characters that both ends `first` and starts `second`. */
 function overlapLength(first: string, second: string): number {
   for (let length = Math.min(first.length, second.length); length > 0; length--) {
-    if (first.endsWith(second.slice(0, length)))
-      return length
+    if (first.endsWith(second.slice(0, length))) return length
   }
 
   return 0

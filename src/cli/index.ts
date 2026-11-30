@@ -23,7 +23,7 @@ interface InputCount {
 }
 
 const countArgs = {
-  'input': {
+  input: {
     type: 'positional',
     description: 'File path or glob pattern (omit or use "-" to read from stdin)',
     required: false,
@@ -32,38 +32,39 @@ const countArgs = {
     type: 'string',
     description: 'Average characters per token for text no other rule prices',
   },
-  'limit': {
+  limit: {
     type: 'string',
     // `mainCommand`'s exported type reaches these arguments, and `isolatedDeclarations` cannot infer an interpolated string's type.
-    description: `Exit with code ${EXIT_OVER_LIMIT} when the total exceeds this many tokens` as string,
+    description:
+      `Exit with code ${EXIT_OVER_LIMIT} when the total exceeds this many tokens` as string,
   },
-  'json': {
+  json: {
     type: 'boolean',
     description: 'Print a JSON object instead of plain numbers',
   },
 } as const
 
 const sliceArgs = {
-  'input': countArgs.input,
+  input: countArgs.input,
   'chars-per-token': countArgs['chars-per-token'],
-  'start': {
+  start: {
     type: 'string',
     description: 'Start token index, inclusive (negative counts from the end)',
   },
-  'end': {
+  end: {
     type: 'string',
     description: 'End token index, exclusive (negative counts from the end)',
   },
 } as const
 
 const splitArgs = {
-  'input': countArgs.input,
+  input: countArgs.input,
   'chars-per-token': countArgs['chars-per-token'],
-  'size': {
+  size: {
     type: 'string',
     description: `Target tokens per chunk (default: ${DEFAULT_CHUNK_SIZE})`,
   },
-  'overlap': {
+  overlap: {
     type: 'string',
     description: 'About this many tokens repeated from the end of the previous chunk',
   },
@@ -87,12 +88,9 @@ const countCommand: CommandDef<typeof countArgs> = defineCommand({
     }))
     const total = counts.reduce((sum, { tokenCount }) => sum + tokenCount, 0)
 
-    if (args.json)
-      process.stdout.write(`${JSON.stringify({ inputs: counts, total })}\n`)
-    else if (counts.length === 1)
-      process.stdout.write(`${total}\n`)
-    else
-      process.stdout.write(formatCountTable(counts, total))
+    if (args.json) process.stdout.write(`${JSON.stringify({ inputs: counts, total })}\n`)
+    else if (counts.length === 1) process.stdout.write(`${total}\n`)
+    else process.stdout.write(formatCountTable(counts, total))
 
     if (limit !== undefined && total > limit) {
       log.info(`${total} tokens exceeds the limit of ${limit}`)
@@ -159,21 +157,32 @@ export const mainCommand: CommandDef<typeof countArgs> = defineCommand({
 async function readSingleInput(paths: string[]): Promise<string> {
   // One pattern can expand to several files.
   const documents = await readInputs(paths)
-  if (documents.length > 1)
-    throw new CliError('Expected a single input')
+  if (documents.length > 1) throw new CliError('Expected a single input')
 
   return documents[0]!.text
 }
 
 function resolveEstimationOptions(charsPerToken: string | undefined): TokenEstimationOptions {
-  const defaultCharsPerToken = parseNumber('chars-per-token', charsPerToken, DECIMAL_PATTERN, value => value > 0)
-  return defaultCharsPerToken === undefined
-    ? {}
-    : { defaultCharsPerToken }
+  const defaultCharsPerToken = parseNumber(
+    'chars-per-token',
+    charsPerToken,
+    DECIMAL_PATTERN,
+    (value) => value > 0,
+  )
+  return defaultCharsPerToken === undefined ? {} : { defaultCharsPerToken }
 }
 
-function parseInteger(option: string, rawValue: string | undefined, minimum?: number): number | undefined {
-  return parseNumber(option, rawValue, INTEGER_PATTERN, value => minimum === undefined || value >= minimum)
+function parseInteger(
+  option: string,
+  rawValue: string | undefined,
+  minimum?: number,
+): number | undefined {
+  return parseNumber(
+    option,
+    rawValue,
+    INTEGER_PATTERN,
+    (value) => minimum === undefined || value >= minimum,
+  )
 }
 
 function parseNumber(
@@ -182,17 +191,13 @@ function parseNumber(
   pattern: RegExp,
   isValid: (value: number) => boolean,
 ): number | undefined {
-  if (rawValue === undefined)
-    return undefined
+  if (rawValue === undefined) return undefined
 
   // `--limit "$BUDGET"` collapses to an empty string when the variable is unset.
-  if (rawValue === '')
-    throw new CliError(`Missing --${option} value`)
+  if (rawValue === '') throw new CliError(`Missing --${option} value`)
 
   // `Number` would read `0x10` as 16 and `1e3` as 1000; only plain decimal notation is meant.
-  const value = pattern.test(rawValue)
-    ? Number(rawValue)
-    : Number.NaN
+  const value = pattern.test(rawValue) ? Number(rawValue) : Number.NaN
 
   // A long enough digit run parses to `Infinity`.
   if (!Number.isFinite(value) || !isValid(value))
@@ -202,14 +207,14 @@ function parseNumber(
 }
 
 function formatCountTable(counts: readonly InputCount[], total: number): string {
-  const rows = [
-    ...counts,
-    { label: 'total', tokenCount: total },
-  ]
+  const rows = [...counts, { label: 'total', tokenCount: total }]
   const labelWidth = Math.max(...rows.map(({ label }) => label.length))
   const countWidth = Math.max(...rows.map(({ tokenCount }) => String(tokenCount).length))
 
   return `${rows
-    .map(({ label, tokenCount }) => `${label.padEnd(labelWidth)}  ${String(tokenCount).padStart(countWidth)}`)
+    .map(
+      ({ label, tokenCount }) =>
+        `${label.padEnd(labelWidth)}  ${String(tokenCount).padStart(countWidth)}`,
+    )
     .join('\n')}\n`
 }

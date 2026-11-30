@@ -1,7 +1,12 @@
 import { encode } from 'gpt-tokenizer/encoding/o200k_base'
 import { describe, expect, it } from 'vitest'
 import { estimateTokenCount } from '../src/index'
-import { BENCHMARK_SAMPLES, MAX_MEAN_DEVIATION, MAX_SAMPLE_DEVIATION, readSampleText } from './fixtures/samples'
+import {
+  BENCHMARK_SAMPLES,
+  MAX_MEAN_DEVIATION,
+  MAX_SAMPLE_DEVIATION,
+  readSampleText,
+} from './fixtures/samples'
 
 describe('accuracy against the reference tokenizer', () => {
   for (const sample of BENCHMARK_SAMPLES) {
@@ -11,8 +16,11 @@ describe('accuracy against the reference tokenizer', () => {
   }
 
   it(`deviates less than ${MAX_MEAN_DEVIATION}% on average across the sample corpus`, async () => {
-    const deviations = await Promise.all(BENCHMARK_SAMPLES.map(sample => measureDeviation(sample)))
-    const meanDeviation = deviations.reduce((sum, deviation) => sum + deviation, 0) / deviations.length
+    const deviations = await Promise.all(
+      BENCHMARK_SAMPLES.map((sample) => measureDeviation(sample)),
+    )
+    const meanDeviation =
+      deviations.reduce((sum, deviation) => sum + deviation, 0) / deviations.length
 
     expect(meanDeviation).toBeLessThan(MAX_MEAN_DEVIATION)
   })

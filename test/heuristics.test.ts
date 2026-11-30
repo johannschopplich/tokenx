@@ -57,14 +57,14 @@ const BUCKETS = {
   romance: {
     short: [
       'Les caféiers sont des arbustes des régions tropicales du genre Coffea, de la famille des Rubiacées.',
-      'La consommation de café s\'étendit à l\'Égypte.',
+      "La consommation de café s'étendit à l'Égypte.",
       'Les pamphlets et libelles sont distribués dans les cafés.',
       'Dependiendo de la receta hay diversas formas de prepararlo.',
       'Tienen hojas persistentes y opuestas y bajo un poco de sombra crecen mejor.',
       'Produce un café fino y aromático, y necesita un clima fresco.',
     ],
     medium: [
-      'Le café est une boisson énergisante psychotrope stimulante, obtenue à partir des graines torréfiées de diverses variétés de caféiers, des arbustes du genre Coffea. C\'est l\'une des trois boissons contenant de la caféine les plus consommées dans le monde, avec le thé et le maté.',
+      "Le café est une boisson énergisante psychotrope stimulante, obtenue à partir des graines torréfiées de diverses variétés de caféiers, des arbustes du genre Coffea. C'est l'une des trois boissons contenant de la caféine les plus consommées dans le monde, avec le thé et le maté.",
       'El café es una bebida que se obtiene mediante el percolado de agua caliente a través de los granos tostados y molidos de los frutos de la planta del café (cafeto); es altamente estimulante por su contenido de cafeína, una sustancia psicoactiva. Es uno de los productos más comercializados a nivel mundial, además de estar entre las tres bebidas más consumidas por el ser humano (junto con el agua y el té).',
     ],
   },
@@ -251,8 +251,8 @@ const BUCKETS = {
   markdown: {
     medium: [
       '# Getting started\n\nInstall the package:\n\n```bash\nnpm install tokenx\n```\n\n## Usage\n\n- Call `estimateTokenCount(text)` to get an estimate.\n- Pass `options` to tune the heuristics.\n- See the [API reference](https://example.com/api) for details.\n\n> **Note**\n> Estimates are calibrated against `o200k_base`.\n',
-      '## Plugin ordering\n\nA Vite plugin can additionally specify an `enforce` property to adjust its application order. The resolved plugins are applied in the following order:\n\n1. Alias\n2. User plugins with `enforce: \'pre\'`\n3. Vite core plugins\n4. User plugins without enforce value\n\n| Hook | Timing |\n| --- | --- |\n| `config` | before resolution |\n| `buildStart` | on build start |\n',
-      '### Conditional application\n\nBy default plugins are invoked for both serve and build. In cases where a plugin needs to be conditionally applied only during serve or build, use the `apply` property:\n\n```js\nexport default defineConfig({\n  plugins: [\n    {\n      ...typescript2(),\n      apply: \'build\',\n    },\n  ],\n})\n```\n',
+      "## Plugin ordering\n\nA Vite plugin can additionally specify an `enforce` property to adjust its application order. The resolved plugins are applied in the following order:\n\n1. Alias\n2. User plugins with `enforce: 'pre'`\n3. Vite core plugins\n4. User plugins without enforce value\n\n| Hook | Timing |\n| --- | --- |\n| `config` | before resolution |\n| `buildStart` | on build start |\n",
+      "### Conditional application\n\nBy default plugins are invoked for both serve and build. In cases where a plugin needs to be conditionally applied only during serve or build, use the `apply` property:\n\n```js\nexport default defineConfig({\n  plugins: [\n    {\n      ...typescript2(),\n      apply: 'build',\n    },\n  ],\n})\n```\n",
     ],
   },
   // Line-broken text against its wrapped equivalent: a break after a word
@@ -524,7 +524,10 @@ describe('heuristic calibration', () => {
     const fittedBuckets = bucketEntries.filter(([, bucket]) => !bucket.hasDocumentedGap)
 
     const runawayBuckets = fittedBuckets
-      .filter(([, bucket]) => meanAbsoluteDeviation(measureSamples(bucket)) >= MAX_BUCKET_MEAN_ABSOLUTE_DEVIATION)
+      .filter(
+        ([, bucket]) =>
+          meanAbsoluteDeviation(measureSamples(bucket)) >= MAX_BUCKET_MEAN_ABSOLUTE_DEVIATION,
+      )
       .map(([name]) => name)
 
     expect(runawayBuckets).toEqual([])
@@ -537,26 +540,34 @@ function measureSamples(bucket: HeuristicBucket): SampleMeasurement[] {
     ['medium', bucket.medium],
   ] as const
 
-  return tiers.flatMap(([tier, texts]) => (texts ?? []).map((text) => {
-    const referenceTokenCount = encode(text).length
-    const estimatedTokenCount = estimateTokenCount(text)
+  return tiers.flatMap(([tier, texts]) =>
+    (texts ?? []).map((text) => {
+      const referenceTokenCount = encode(text).length
+      const estimatedTokenCount = estimateTokenCount(text)
 
-    return {
-      tier,
-      text,
-      referenceTokenCount,
-      estimatedTokenCount,
-      signedDeviation: ((estimatedTokenCount - referenceTokenCount) / referenceTokenCount) * 100,
-    }
-  }))
+      return {
+        tier,
+        text,
+        referenceTokenCount,
+        estimatedTokenCount,
+        signedDeviation: ((estimatedTokenCount - referenceTokenCount) / referenceTokenCount) * 100,
+      }
+    }),
+  )
 }
 
 function meanSignedDeviation(measurements: SampleMeasurement[]): number {
-  return measurements.reduce((sum, measurement) => sum + measurement.signedDeviation, 0) / measurements.length
+  return (
+    measurements.reduce((sum, measurement) => sum + measurement.signedDeviation, 0) /
+    measurements.length
+  )
 }
 
 function meanAbsoluteDeviation(measurements: SampleMeasurement[]): number {
-  return measurements.reduce((sum, measurement) => sum + Math.abs(measurement.signedDeviation), 0) / measurements.length
+  return (
+    measurements.reduce((sum, measurement) => sum + Math.abs(measurement.signedDeviation), 0) /
+    measurements.length
+  )
 }
 
 /**
@@ -566,11 +577,15 @@ function meanAbsoluteDeviation(measurements: SampleMeasurement[]): number {
  */
 function measureBucket(bucket: HeuristicBucket, { hasMean = true } = {}): string {
   const measurements = measureSamples(bucket)
-  const tierWidth = Math.max(...measurements.map(measurement => measurement.tier.length))
-  const countWidth = Math.max(...measurements.map(measurement => Math.max(
-    String(measurement.referenceTokenCount).length,
-    String(measurement.estimatedTokenCount).length,
-  )))
+  const tierWidth = Math.max(...measurements.map((measurement) => measurement.tier.length))
+  const countWidth = Math.max(
+    ...measurements.map((measurement) =>
+      Math.max(
+        String(measurement.referenceTokenCount).length,
+        String(measurement.estimatedTokenCount).length,
+      ),
+    ),
+  )
   const leadWidth = Math.max(tierWidth + 2 + countWidth * 2 + ' → '.length, 'mean |dev|'.length)
 
   const rows = measurements.map((measurement) => {
@@ -580,8 +595,7 @@ function measureBucket(bucket: HeuristicBucket, { hasMean = true } = {}): string
     return `${tier}  ${counts}  ${formatSignedPercent(measurement.signedDeviation)}  ${truncate(measurement.text)}`
   })
 
-  if (!hasMean)
-    return rows.join('\n')
+  if (!hasMean) return rows.join('\n')
 
   return [
     ...rows,
@@ -592,11 +606,7 @@ function measureBucket(bucket: HeuristicBucket, { hasMean = true } = {}): string
 
 function formatSignedPercent(signedDeviation: number): string {
   const magnitude = Math.abs(signedDeviation).toFixed(1)
-  const sign = Number(magnitude) === 0
-    ? ' '
-    : signedDeviation > 0
-      ? '+'
-      : '-'
+  const sign = Number(magnitude) === 0 ? ' ' : signedDeviation > 0 ? '+' : '-'
 
   return `${sign}${magnitude}%`.padStart(7)
 }
@@ -605,8 +615,7 @@ function truncate(text: string): string {
   // Code points, not UTF-16 units – slicing by `length` would cut an emoji
   // sample in half and leave a lone surrogate in the snapshot.
   const characters = Array.from(text.replace(/\n/g, '\\n'))
-  if (characters.length <= SAMPLE_LABEL_WIDTH)
-    return characters.join('')
+  if (characters.length <= SAMPLE_LABEL_WIDTH) return characters.join('')
 
   return `${characters.slice(0, SAMPLE_LABEL_WIDTH - 1).join('')}…`
 }
