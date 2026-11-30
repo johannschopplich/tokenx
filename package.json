@@ -47,6 +47,8 @@
     "bench:png": "node scripts/render-bench.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "test": "vitest",
     "test:types": "tsc --noEmit",
     "release": "bumpp"
@@ -60,6 +62,7 @@
     "eslint": "^10.14.0",
     "eslint-flat-config-utils": "^3.2.0",
     "gpt-tokenizer": "^4.1.2",
+    "oxfmt": "^0.80.0",
     "tsdown": "^0.23.7",
     "typescript": "^6.0.3",
     "utilful": "^3.6.0",
