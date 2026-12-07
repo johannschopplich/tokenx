@@ -1,6 +1,6 @@
 import type { SegmentEstimate } from './segments.ts'
 import type { SplitByTokensOptions, TokenEstimationOptions } from './types.ts'
-import { walkSegments } from './segments.ts'
+import { sumSegmentTokens, walkSegments } from './segments.ts'
 
 export * from './types.ts'
 
@@ -9,25 +9,14 @@ export function isWithinTokenLimit(
   tokenLimit: number,
   options?: TokenEstimationOptions,
 ): boolean {
-  let tokenCount = 0
-  for (const segmentEstimate of walkSegments(text, options)) {
-    tokenCount += segmentEstimate.tokenCount
-    if (tokenCount > tokenLimit) return false
-  }
-
-  return tokenCount <= tokenLimit
+  return sumSegmentTokens(text, options, tokenLimit) <= tokenLimit
 }
 
 /** Estimates the number of tokens in a text string using heuristic rules. */
 export function estimateTokenCount(text?: string, options: TokenEstimationOptions = {}): number {
   if (!text) return 0
 
-  let tokenCount = 0
-  for (const segmentEstimate of walkSegments(text, options)) {
-    tokenCount += segmentEstimate.tokenCount
-  }
-
-  return tokenCount
+  return sumSegmentTokens(text, options)
 }
 
 /** Extracts a portion of text based on token positions, similar to `Array.prototype.slice()`. */

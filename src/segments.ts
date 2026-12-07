@@ -1,8 +1,6 @@
 import type { LanguageConfig, TokenEstimationOptions } from './types.ts'
 
 const PATTERNS = {
-  whitespace: /^\s+$/,
-  structuredWhitespace: /\n\s/,
   nonAscii: /[\u0080-\uFFFF]/,
   cjk: /[\u4E00-\u9FFF\u3400-\u4DBF\u3000-\u30FF\uFF00-\uFFEF\u2E80-\u2EFF\u31C0-\u31EF\u3200-\u32FF\u3300-\u33FF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/,
   numeric: /^\d+$/,
@@ -13,10 +11,6 @@ const PATTERNS = {
     /[\u3001-\u3003\u3008-\u3011\u3014-\u301F\u3030\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/,
   lowercaseWord: /^[a-z]+$/,
 } as const
-
-const TOKEN_SPLIT_PATTERN = new RegExp(
-  `(\\s+|${PATTERNS.punctuation.source}+|${PATTERNS.cjkPunctuation.source}+)`,
-)
 
 // All ratios are calibrated against OpenAI's o200k_base encoding.
 const DEFAULT_CHARS_PER_TOKEN = 7
@@ -63,27 +57,171 @@ export function* walkSegments(
   if (!text) return
 
   const resolvedOptions = resolveOptions(options)
+  const cursor: SegmentCursor = { start: 0, end: 0, tokenCount: 0 }
+  while (advanceSegment(text, resolvedOptions, cursor))
+    yield { segment: text.slice(cursor.start, cursor.end), tokenCount: cursor.tokenCount }
+}
 
-  let previousSegment = ''
-  const parts = text.split(TOKEN_SPLIT_PATTERN)
+/**
+ * Sums the token counts of a text's segments without materializing them, and
+ * stops as soon as the sum exceeds `stopAbove`.
+ */
+export function sumSegmentTokens(
+  text: string,
+  options: TokenEstimationOptions = {},
+  stopAbove: number = Infinity,
+): number {
+  if (!text) return 0
 
-  for (let i = 0; i < parts.length; i++) {
-    let segment = parts[i]!
+  const resolvedOptions = resolveOptions(options)
+  const cursor: SegmentCursor = { start: 0, end: 0, tokenCount: 0 }
+  let tokenCount = 0
+  while (tokenCount <= stopAbove && advanceSegment(text, resolvedOptions, cursor))
+    tokenCount += cursor.tokenCount
+  return tokenCount
+}
+
+// Ordered so that every punctuation class compares `>= PUNCTUATION`.
+const WORD = 0
+const WHITESPACE = 1
+const PUNCTUATION = 2
+const CJK_PUNCTUATION = 3
+
+const ASCII_CLASSES = Uint8Array.from({ length: 128 }, (_, code) => {
+  const character = String.fromCharCode(code)
+  if (/\s/.test(character)) return WHITESPACE
+  if (PATTERNS.punctuation.test(character)) return PUNCTUATION
+  return WORD
+})
+
+// Classified on first sight from the same patterns, so the tables can't drift from them.
+let nonAsciiClasses: Uint8Array | undefined
+
+function classifyCharacter(code: number): number {
+  if (code < 128) return ASCII_CLASSES[code]!
+
+  nonAsciiClasses ??= new Uint8Array(0x10000)
+  let cached = nonAsciiClasses[code]!
+  if (cached === 0) {
+    const character = String.fromCharCode(code)
+    const characterClass = /\s/.test(character)
+      ? WHITESPACE
+      : PATTERNS.cjkPunctuation.test(character)
+        ? CJK_PUNCTUATION
+        : WORD
+    cached = characterClass + 1
+    nonAsciiClasses[code] = cached
+  }
+  return cached - 1
+}
+
+const LINE_FEED = 0x0a
+
+interface SegmentCursor {
+  start: number
+  end: number
+  tokenCount: number
+}
+
+/**
+ * Moves the cursor to the next segment and prices it. Pure ASCII words and
+ * separator runs are priced from the characters already scanned, so the common
+ * case allocates no substrings; everything else goes through
+ * `estimateSegmentTokens`. Returns `false` once the text is exhausted.
+ */
+function advanceSegment(
+  text: string,
+  options: ResolvedTokenEstimationOptions,
+  cursor: SegmentCursor,
+): boolean {
+  const { customLanguageConfigs, defaultCharsPerToken } = options
+  const hasCustomConfigs = customLanguageConfigs.length > 0
+  const length = text.length
+  const start = cursor.end
+  if (start >= length) return false
+
+  const firstCode = text.charCodeAt(start)
+  const runClass = classifyCharacter(firstCode)
+  let end = start + 1
+  let tokenCount: number
+
+  if (runClass === WHITESPACE) {
+    let lineFeed = firstCode === LINE_FEED ? start : -1
+    while (end < length) {
+      const code = text.charCodeAt(end)
+      if (classifyCharacter(code) !== WHITESPACE) break
+      if (code === LINE_FEED && lineFeed < 0) lineFeed = end
+      end++
+    }
+
+    // Indentation and blank lines cost a token in o200k. Whitespace without a
+    // line break always merges. A line break merges into a preceding
+    // punctuation token but stands on its own after a word.
+    tokenCount =
+      lineFeed < 0
+        ? 0
+        : lineFeed < end - 1
+          ? 1
+          : start > 0 && classifyCharacter(text.charCodeAt(start - 1)) >= PUNCTUATION
+            ? 0
+            : 1
+  } else if (runClass === WORD) {
+    let isAscii = firstCode < 128
+    let isNumeric = firstCode >= 0x30 && firstCode <= 0x39
+    let isLowercase = firstCode >= 0x61 && firstCode <= 0x7a
+    while (end < length) {
+      const code = text.charCodeAt(end)
+      if (code < 128) {
+        if (ASCII_CLASSES[code] !== WORD) break
+        if (code < 0x30 || code > 0x39) isNumeric = false
+        if (code < 0x61 || code > 0x7a) isLowercase = false
+      } else {
+        if (classifyCharacter(code) !== WORD) break
+        isAscii = isNumeric = isLowercase = false
+      }
+      end++
+    }
 
     // A CJK punctuation run joins the clause before it, so a chunk doesn't open
     // on a comma or a full stop. Only a clause with CJK in it takes the run, so a
     // Latin word before fullwidth punctuation keeps its own pricing.
-    if (PATTERNS.cjkPunctuation.test(parts[i + 1] ?? '') && PATTERNS.cjk.test(segment))
-      segment += parts[++i]
+    if (
+      !isAscii &&
+      end < length &&
+      classifyCharacter(text.charCodeAt(end)) === CJK_PUNCTUATION &&
+      PATTERNS.cjk.test(text.slice(start, end))
+    ) {
+      while (end < length && classifyCharacter(text.charCodeAt(end)) === CJK_PUNCTUATION) end++
+    }
 
-    if (segment) {
-      yield {
-        segment,
-        tokenCount: estimateSegmentTokens(segment, resolvedOptions, previousSegment),
-      }
-      previousSegment = segment
+    const wordLength = end - start
+    if (!isAscii || hasCustomConfigs) {
+      tokenCount = estimateSegmentTokens(text.slice(start, end), options)
+    } else if (isNumeric) {
+      tokenCount = Math.ceil(wordLength / 3)
+    } else if (wordLength <= SHORT_TOKEN_THRESHOLD) {
+      tokenCount = 1
+    } else if (wordLength <= LOWERCASE_WORD_SINGLE_TOKEN_LENGTH && isLowercase) {
+      tokenCount = 1
+    } else {
+      tokenCount = Math.ceil(wordLength / defaultCharsPerToken)
+    }
+  } else {
+    while (end < length && classifyCharacter(text.charCodeAt(end)) === runClass) end++
+
+    if (runClass === CJK_PUNCTUATION || hasCustomConfigs) {
+      tokenCount = estimateSegmentTokens(text.slice(start, end), options)
+    } else {
+      const runLength = end - start
+      tokenCount =
+        runLength <= SHORT_TOKEN_THRESHOLD ? 1 : Math.ceil(runLength / PUNCTUATION_CHARS_PER_TOKEN)
     }
   }
+
+  cursor.start = start
+  cursor.end = end
+  cursor.tokenCount = tokenCount
+  return true
 }
 
 interface ResolvedTokenEstimationOptions {
@@ -98,26 +236,11 @@ function resolveOptions(options: TokenEstimationOptions): ResolvedTokenEstimatio
   }
 }
 
+// Whitespace never reaches this function; `advanceSegment` prices it.
 function estimateSegmentTokens(
   segment: string,
   { customLanguageConfigs, defaultCharsPerToken }: ResolvedTokenEstimationOptions,
-  previousSegment: string,
 ): number {
-  if (PATTERNS.whitespace.test(segment)) {
-    // Indentation and blank lines cost a token in o200k.
-    if (PATTERNS.structuredWhitespace.test(segment)) return 1
-
-    // Whitespace without a line break always merges. A line break merges into
-    // a preceding punctuation token but stands on its own after a word.
-    if (!segment.includes('\n')) return 0
-
-    const previousCharacter = previousSegment.slice(-1)
-    return PATTERNS.punctuation.test(previousCharacter) ||
-      PATTERNS.cjkPunctuation.test(previousCharacter)
-      ? 0
-      : 1
-  }
-
   // Custom configs take precedence over every rule but whitespace.
   const customCharsPerToken = findLanguageCharsPerToken(segment, customLanguageConfigs)
   if (customCharsPerToken !== undefined) {
