@@ -1,23 +1,5 @@
 import type { LanguageConfig, TokenEstimationOptions } from './types.ts'
 
-const PATTERNS = {
-  whitespace: /^\s+$/,
-  structuredWhitespace: /\n\s/,
-  nonAscii: /[\u0080-\uFFFF]/,
-  cjk: /[\u4E00-\u9FFF\u3400-\u4DBF\u3000-\u30FF\uFF00-\uFFEF\u2E80-\u2EFF\u31C0-\u31EF\u3200-\u32FF\u3300-\u33FF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/,
-  numeric: /^\d+$/,
-  punctuation: /[.,!?;(){}[\]<>:/\\|@#$%^&*+=`~_"-]/,
-  // Ideographic and fullwidth punctuation – Chinese and Japanese put no spaces
-  // between words, so without it a whole paragraph would form a single segment.
-  cjkPunctuation:
-    /[\u3001-\u3003\u3008-\u3011\u3014-\u301F\u3030\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/,
-  lowercaseWord: /^[a-z]+$/,
-} as const
-
-const TOKEN_SPLIT_PATTERN = new RegExp(
-  `(\\s+|${PATTERNS.punctuation.source}+|${PATTERNS.cjkPunctuation.source}+)`,
-)
-
 // All ratios are calibrated against OpenAI's o200k_base encoding.
 const DEFAULT_CHARS_PER_TOKEN = 7
 const SHORT_TOKEN_THRESHOLD = 3
@@ -46,121 +28,171 @@ export const DEFAULT_LANGUAGE_CONFIGS: LanguageConfig[] = [
   },
 ]
 
-export interface SegmentEstimate {
-  segment: string
-  tokenCount: number
-}
+// The separator kinds sit below `DIGIT`; the word kinds are flags, so a word
+// collects every kind in it.
+const WHITESPACE = 1
+const PUNCTUATION = 2
+const CJK_PUNCTUATION = 4
+const DIGIT = 8
+const LOWERCASE_LETTER = 16
+const OTHER_ASCII = 32
+const NON_ASCII = 64
+const CJK = 128
 
-/**
- * Walks a text as (segment, estimated token count) pairs. The segments
- * concatenate back to the original text; whitespace segments count zero
- * tokens unless they carry structure (indentation or blank lines).
- */
-export function* walkSegments(
-  text: string,
-  options: TokenEstimationOptions = {},
-): Generator<SegmentEstimate> {
-  if (!text) return
+const LINE_FEED = 0x0a
 
-  const resolvedOptions = resolveOptions(options)
+// Filled on first sight of a code unit, so the patterns in `classifyCodeUnit`
+// stay the only source of the kinds.
+const CODE_UNIT_KINDS = new Uint8Array(0x10000)
 
-  let previousSegment = ''
-  const parts = text.split(TOKEN_SPLIT_PATTERN)
+/** The segments it walks tile the text. */
+export class SegmentWalker {
+  /** Text offset of the current segment. */
+  start = 0
+  /** Text offset just past the current segment. */
+  end = 0
+  tokenCount = 0
 
-  for (let i = 0; i < parts.length; i++) {
-    let segment = parts[i]!
+  private text: string
+  private defaultCharsPerToken: number
+  private customLanguageConfigs: LanguageConfig[]
+  private previousKinds = 0
 
-    // A CJK punctuation run joins the clause before it, so a chunk doesn't open
-    // on a comma or a full stop. Only a clause with CJK in it takes the run, so a
-    // Latin word before fullwidth punctuation keeps its own pricing.
-    if (PATTERNS.cjkPunctuation.test(parts[i + 1] ?? '') && PATTERNS.cjk.test(segment))
-      segment += parts[++i]
+  constructor(text: string, options: TokenEstimationOptions = {}) {
+    this.text = text
+    this.defaultCharsPerToken = options.defaultCharsPerToken ?? DEFAULT_CHARS_PER_TOKEN
+    this.customLanguageConfigs = options.languageConfigs ?? []
+  }
 
-    if (segment) {
-      yield {
-        segment,
-        tokenCount: estimateSegmentTokens(segment, resolvedOptions, previousSegment),
+  next(): boolean {
+    const { text } = this
+    const { length } = text
+    const start = this.end
+    if (start >= length) return false
+
+    let end = start + 1
+    let kinds = getCodeUnitKind(text, start)
+
+    if (kinds === WHITESPACE) {
+      let hasStructure = false
+      while (end < length && getCodeUnitKind(text, end) === WHITESPACE) {
+        // Indentation and blank lines cost a token in o200k.
+        if (text.charCodeAt(end - 1) === LINE_FEED) hasStructure = true
+        end++
       }
-      previousSegment = segment
+
+      // Whitespace without a line break always merges. A line break merges into
+      // a preceding punctuation token but stands on its own after a word.
+      this.tokenCount =
+        hasStructure ||
+        (text.charCodeAt(end - 1) === LINE_FEED &&
+          !(this.previousKinds & (PUNCTUATION | CJK_PUNCTUATION)))
+          ? 1
+          : 0
+    } else {
+      if (kinds < DIGIT) {
+        while (end < length && getCodeUnitKind(text, end) === kinds) end++
+      } else {
+        let nextKind = 0
+        while (end < length) {
+          nextKind = getCodeUnitKind(text, end)
+          if (nextKind < DIGIT) break
+
+          kinds |= nextKind
+          end++
+        }
+
+        // A CJK punctuation run joins the clause before it, so a chunk doesn't
+        // open on a comma or a full stop. Only a clause with CJK in it takes the
+        // run, so a Latin word before fullwidth punctuation keeps its own pricing.
+        if (kinds & CJK && nextKind === CJK_PUNCTUATION) {
+          kinds |= CJK_PUNCTUATION
+          while (end < length && getCodeUnitKind(text, end) === CJK_PUNCTUATION) end++
+        }
+      }
+
+      this.tokenCount = this.estimateTokens(start, end, kinds)
     }
-  }
-}
 
-interface ResolvedTokenEstimationOptions {
-  defaultCharsPerToken: number
-  customLanguageConfigs: LanguageConfig[]
-}
-
-function resolveOptions(options: TokenEstimationOptions): ResolvedTokenEstimationOptions {
-  return {
-    defaultCharsPerToken: options.defaultCharsPerToken ?? DEFAULT_CHARS_PER_TOKEN,
-    customLanguageConfigs: options.languageConfigs ?? [],
-  }
-}
-
-function estimateSegmentTokens(
-  segment: string,
-  { customLanguageConfigs, defaultCharsPerToken }: ResolvedTokenEstimationOptions,
-  previousSegment: string,
-): number {
-  if (PATTERNS.whitespace.test(segment)) {
-    // Indentation and blank lines cost a token in o200k.
-    if (PATTERNS.structuredWhitespace.test(segment)) return 1
-
-    // Whitespace without a line break always merges. A line break merges into
-    // a preceding punctuation token but stands on its own after a word.
-    if (!segment.includes('\n')) return 0
-
-    const previousCharacter = previousSegment.slice(-1)
-    return PATTERNS.punctuation.test(previousCharacter) ||
-      PATTERNS.cjkPunctuation.test(previousCharacter)
-      ? 0
-      : 1
+    this.previousKinds = kinds
+    this.start = start
+    this.end = end
+    return true
   }
 
-  // Custom configs take precedence over every rule but whitespace.
-  const customCharsPerToken = findLanguageCharsPerToken(segment, customLanguageConfigs)
-  if (customCharsPerToken !== undefined) {
-    return Math.ceil(getCharacterCount(segment) / customCharsPerToken)
-  }
+  private estimateTokens(start: number, end: number, kinds: number): number {
+    const { text, customLanguageConfigs } = this
 
-  if (PATTERNS.cjk.test(segment)) {
-    return estimateCjkTokens(segment)
-  }
+    // Custom configs take precedence over every rule but whitespace.
+    let charsPerToken =
+      customLanguageConfigs.length > 0
+        ? findLanguageCharsPerToken(text.slice(start, end), customLanguageConfigs)
+        : undefined
 
-  // Every built-in config needs a non-ASCII character to match, so ASCII-only
-  // segments skip them.
-  const builtInCharsPerToken = PATTERNS.nonAscii.test(segment)
-    ? findLanguageCharsPerToken(segment, DEFAULT_LANGUAGE_CONFIGS)
-    : undefined
-  if (builtInCharsPerToken !== undefined) {
-    return Math.ceil(getCharacterCount(segment) / builtInCharsPerToken)
-  }
+    if (charsPerToken === undefined) {
+      // A CJK punctuation run on its own is priced at the script rates as well.
+      if (kinds & (CJK | CJK_PUNCTUATION)) return estimateCjkTokens(text, start, end)
 
-  if (PATTERNS.numeric.test(segment)) {
+      // Every built-in config needs a non-ASCII character to match, so ASCII-only
+      // segments skip them.
+      if (kinds & NON_ASCII) {
+        charsPerToken = findLanguageCharsPerToken(text.slice(start, end), DEFAULT_LANGUAGE_CONFIGS)
+      }
+    }
+
+    if (charsPerToken !== undefined) {
+      return Math.ceil(countCodePoints(text, start, end) / charsPerToken)
+    }
+
+    const length = end - start
+
     // o200k chunks digit runs into groups of up to three digits.
-    return Math.ceil(segment.length / 3)
-  }
+    if (kinds === DIGIT) return Math.ceil(length / 3)
 
-  if (segment.length <= SHORT_TOKEN_THRESHOLD) {
-    return 1
-  }
+    // o200k merges common lowercase words of up to eight characters into a
+    // single token. The lowercase gate keeps capitalized compounds and scripts
+    // without a built-in rule at the default ratio.
+    if (
+      length <= SHORT_TOKEN_THRESHOLD ||
+      (kinds === LOWERCASE_LETTER && length <= LOWERCASE_WORD_SINGLE_TOKEN_LENGTH)
+    ) {
+      return 1
+    }
 
-  // o200k merges common lowercase words of up to eight characters into a
-  // single token. The lowercase gate keeps capitalized compounds and scripts
-  // without a built-in rule at the default ratio.
+    return Math.ceil(
+      length / (kinds === PUNCTUATION ? PUNCTUATION_CHARS_PER_TOKEN : this.defaultCharsPerToken),
+    )
+  }
+}
+
+function getCodeUnitKind(text: string, index: number): number {
+  const codeUnit = text.charCodeAt(index)
+  return (CODE_UNIT_KINDS[codeUnit] ||= classifyCodeUnit(codeUnit))
+}
+
+function classifyCodeUnit(codeUnit: number): number {
+  const character = String.fromCharCode(codeUnit)
+
+  if (/\s/.test(character)) return WHITESPACE
+  if (/[.,!?;(){}[\]<>:/\\|@#$%^&*+=`~_"-]/.test(character)) return PUNCTUATION
+  // Ideographic and fullwidth punctuation – Chinese and Japanese put no spaces
+  // between words, so without it a whole paragraph would form a single segment.
   if (
-    segment.length <= LOWERCASE_WORD_SINGLE_TOKEN_LENGTH &&
-    PATTERNS.lowercaseWord.test(segment)
+    /[\u3001-\u3003\u3008-\u3011\u3014-\u301F\u3030\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65]/.test(
+      character,
+    )
   ) {
-    return 1
+    return CJK_PUNCTUATION
   }
+  if (/\d/.test(character)) return DIGIT
+  if (/[a-z]/.test(character)) return LOWERCASE_LETTER
+  if (codeUnit < 0x80) return OTHER_ASCII
 
-  if (PATTERNS.punctuation.test(segment)) {
-    return Math.ceil(segment.length / PUNCTUATION_CHARS_PER_TOKEN)
-  }
-
-  return Math.ceil(segment.length / defaultCharsPerToken)
+  return /[\u4E00-\u9FFF\u3400-\u4DBF\u3000-\u30FF\uFF00-\uFFEF\u2E80-\u2EFF\u31C0-\u31EF\u3200-\u32FF\u3300-\u33FF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/.test(
+    character,
+  )
+    ? NON_ASCII | CJK
+    : NON_ASCII
 }
 
 function findLanguageCharsPerToken(
@@ -176,17 +208,14 @@ function findLanguageCharsPerToken(
   }
 }
 
-function getCharacterCount(text: string): number {
-  return Array.from(text).length
-}
-
-function estimateCjkTokens(segment: string): number {
+function estimateCjkTokens(text: string, start: number, end: number): number {
   let kanaCount = 0
   let hangulCount = 0
   let hanziCount = 0
 
-  for (const character of segment) {
-    const codePoint = character.codePointAt(0)!
+  for (let index = start; index < end; index++) {
+    const codePoint = text.codePointAt(index)!
+    if (codePoint > 0xffff) index++
 
     if (codePoint >= 0x3040 && codePoint <= 0x30ff) kanaCount++
     else if (isHangulCodePoint(codePoint)) hangulCount++
@@ -210,4 +239,13 @@ function isHangulCodePoint(codePoint: number): boolean {
     (codePoint >= 0xa960 && codePoint <= 0xa97f) ||
     (codePoint >= 0xd7b0 && codePoint <= 0xd7ff)
   )
+}
+
+function countCodePoints(text: string, start: number, end: number): number {
+  let count = 0
+  for (let index = start; index < end; index++) {
+    if (text.codePointAt(index)! > 0xffff) index++
+    count++
+  }
+  return count
 }
