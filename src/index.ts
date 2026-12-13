@@ -90,20 +90,24 @@ export function splitByTokens(
   const chunks: string[] = []
   let segmentStarts: number[] = []
   let segmentTokenCounts: number[] = []
+  let chunkStart = 0
   let currentTokenCount = 0
   // Overlap segments alone don't justify a trailing chunk – it would only
   // duplicate the end of the previous chunk.
   let hasUnchunkedSegments = false
 
   while (walker.next()) {
-    segmentStarts.push(walker.start)
-    segmentTokenCounts.push(walker.tokenCount)
+    if (overlap > 0) {
+      segmentStarts.push(walker.start)
+      segmentTokenCounts.push(walker.tokenCount)
+    }
     currentTokenCount += walker.tokenCount
     hasUnchunkedSegments = true
 
     if (currentTokenCount >= tokensPerChunk) {
-      chunks.push(text.slice(segmentStarts[0], walker.end))
+      chunks.push(text.slice(chunkStart, walker.end))
       hasUnchunkedSegments = false
+      chunkStart = walker.end
 
       let overlapIndex = segmentStarts.length
       currentTokenCount = 0
@@ -114,7 +118,7 @@ export function splitByTokens(
         if (currentTokenCount + overlapCandidateTokenCount >= tokensPerChunk) break
 
         currentTokenCount += overlapCandidateTokenCount
-        overlapIndex--
+        chunkStart = segmentStarts[--overlapIndex]!
       }
 
       segmentStarts = segmentStarts.slice(overlapIndex)
@@ -122,7 +126,7 @@ export function splitByTokens(
     }
   }
 
-  if (hasUnchunkedSegments) chunks.push(text.slice(segmentStarts[0]))
+  if (hasUnchunkedSegments) chunks.push(text.slice(chunkStart))
 
   return chunks
 }
