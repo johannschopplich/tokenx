@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { estimateTokenCount, isWithinTokenLimit, sliceByTokens, splitByTokens } from '../src/index'
-import { DEFAULT_LANGUAGE_CONFIGS } from '../src/segments'
+import { DEFAULT_LANGUAGE_CONFIGS, EMOJI_RUN_PATTERN } from '../src/segments'
 
 /**
  * Pins the slice snapshots below to a ratio of the test's own choosing: the
@@ -112,7 +112,9 @@ describe('estimateTokenCount', () => {
         String.fromCharCode(codePoint),
       )
       const matchingCharacters = asciiCharacters.filter((character) =>
-        DEFAULT_LANGUAGE_CONFIGS.some((config) => character.search(config.pattern) !== -1),
+        [...DEFAULT_LANGUAGE_CONFIGS.map((config) => config.pattern), EMOJI_RUN_PATTERN].some(
+          (pattern) => character.search(pattern) !== -1,
+        ),
       )
 
       expect(matchingCharacters).toEqual([])

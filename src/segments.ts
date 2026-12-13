@@ -9,6 +9,9 @@ const KANA_CHARS_PER_TOKEN = 1.35
 const HANGUL_CHARS_PER_TOKEN = 1.65
 const HANZI_CHARS_PER_TOKEN = 1.2
 
+// Every pattern is a character class, so a segment matches a config exactly
+// when one of its code units does. That lets each code unit's kind carry the
+// config, and a segment find its config without running a pattern.
 export const DEFAULT_LANGUAGE_CONFIGS: LanguageConfig[] = [
   // An accent rule prices a whole language through the minority of its words
   // that carry an accent, so each ratio is fitted against running text in that
@@ -20,13 +23,13 @@ export const DEFAULT_LANGUAGE_CONFIGS: LanguageConfig[] = [
   { pattern: /[ąćęłńóśźżěščřžýůúďťň]/i, averageCharsPerToken: 2.5 },
   { pattern: /[\u0430-\u044F\u0451]/i, averageCharsPerToken: 6 },
   { pattern: /[\u03AC-\u03CE]/i, averageCharsPerToken: 3 },
-  // Anchored to pure emoji runs – symbols like ™ are Extended_Pictographic
-  // too, and an unanchored match would misprice the whole attached word.
-  {
-    pattern: /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}]*$/u,
-    averageCharsPerToken: 0.9,
-  },
 ]
+
+// Anchored to pure emoji runs – symbols like ™ are Extended_Pictographic
+// too, and an unanchored match would misprice the whole attached word.
+export const EMOJI_RUN_PATTERN: RegExp =
+  /^\p{Extended_Pictographic}[\p{Extended_Pictographic}\p{Emoji_Component}]*$/u
+const EMOJI_CHARS_PER_TOKEN = 0.9
 
 // The separator kinds sit below `DIGIT`; the word kinds are flags, so a word
 // collects every kind in it.
@@ -38,12 +41,19 @@ const LOWERCASE_LETTER = 16
 const OTHER_ASCII = 32
 const NON_ASCII = 64
 const CJK = 128
+// A surrogate half or a pictograph – the code units an emoji run can open with.
+const EMOJI_CANDIDATE = 256
+// Shifted right by the index of the first built-in language config the code
+// unit matches. The configs take the highest bits in their order, so the
+// highest bit of a segment's kinds names the first config that matches it.
+// Six configs fit above `EMOJI_CANDIDATE`.
+const LANGUAGE = 0x8000
 
 const LINE_FEED = 0x0a
 
 // Filled on first sight of a code unit, so the patterns in `classifyCodeUnit`
 // stay the only source of the kinds.
-const CODE_UNIT_KINDS = new Uint8Array(0x10000)
+const CODE_UNIT_KINDS = new Uint16Array(0x10000)
 
 /** The segments it walks tile the text. */
 export class SegmentWalker {
@@ -150,7 +160,10 @@ export class SegmentWalker {
       // Every built-in config needs a non-ASCII character to match, so ASCII-only
       // segments skip them.
       if (kinds & NON_ASCII) {
-        charsPerToken = findLanguageCharsPerToken(text.slice(start, end), DEFAULT_LANGUAGE_CONFIGS)
+        charsPerToken =
+          kinds & EMOJI_CANDIDATE && EMOJI_RUN_PATTERN.test(text.slice(start, end))
+            ? EMOJI_CHARS_PER_TOKEN
+            : DEFAULT_LANGUAGE_CONFIGS[Math.clz32(kinds) - 16]?.averageCharsPerToken
       }
     }
 
@@ -202,11 +215,19 @@ function classifyCodeUnit(codeUnit: number): number {
   if (/[a-z]/.test(character)) return LOWERCASE_LETTER
   if (codeUnit < 0x80) return OTHER_ASCII
 
-  return /[\u4E00-\u9FFF\u3400-\u4DBF\u3000-\u30FF\uFF00-\uFFEF\u2E80-\u2EFF\u31C0-\u31EF\u3200-\u32FF\u3300-\u33FF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/.test(
-    character,
-  )
-    ? NON_ASCII | CJK
-    : NON_ASCII
+  if (
+    /[\u4E00-\u9FFF\u3400-\u4DBF\u3000-\u30FF\uFF00-\uFFEF\u2E80-\u2EFF\u31C0-\u31EF\u3200-\u32FF\u3300-\u33FF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/.test(
+      character,
+    )
+  ) {
+    return NON_ASCII | CJK
+  }
+  if ((codeUnit & 0xf800) === 0xd800 || EMOJI_RUN_PATTERN.test(character)) {
+    return NON_ASCII | EMOJI_CANDIDATE
+  }
+
+  const index = DEFAULT_LANGUAGE_CONFIGS.findIndex(({ pattern }) => pattern.test(character))
+  return index < 0 ? NON_ASCII : NON_ASCII | (LANGUAGE >> index)
 }
 
 function findLanguageCharsPerToken(
