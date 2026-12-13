@@ -41,8 +41,9 @@ const LOWERCASE_LETTER = 16
 const OTHER_ASCII = 32
 const NON_ASCII = 64
 const CJK = 128
+const HANGUL = 256
 // A surrogate half or a pictograph – the code units an emoji run can open with.
-const EMOJI_CANDIDATE = 256
+const EMOJI_CANDIDATE = 512
 // Shifted right by the index of the first built-in language config the code
 // unit matches. The configs take the highest bits in their order, so the
 // highest bit of a segment's kinds names the first config that matches it.
@@ -155,7 +156,7 @@ export class SegmentWalker {
 
     if (charsPerToken === undefined) {
       // A CJK punctuation run on its own is priced at the script rates as well.
-      if (kinds & (CJK | CJK_PUNCTUATION)) return estimateCjkTokens(text, start, end)
+      if (kinds & (CJK | CJK_PUNCTUATION)) return estimateCjkTokens(text, start, end, kinds)
 
       // Every built-in config needs a non-ASCII character to match, so ASCII-only
       // segments skip them.
@@ -168,7 +169,7 @@ export class SegmentWalker {
     }
 
     if (charsPerToken !== undefined) {
-      return Math.ceil(countCodePoints(text, start, end) / charsPerToken)
+      return Math.ceil(countCodePoints(text, start, end, kinds) / charsPerToken)
     }
 
     const length = end - start
@@ -215,8 +216,11 @@ function classifyCodeUnit(codeUnit: number): number {
   if (/[a-z]/.test(character)) return LOWERCASE_LETTER
   if (codeUnit < 0x80) return OTHER_ASCII
 
+  if (/[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/.test(character)) {
+    return NON_ASCII | CJK | HANGUL
+  }
   if (
-    /[\u4E00-\u9FFF\u3400-\u4DBF\u3000-\u30FF\uFF00-\uFFEF\u2E80-\u2EFF\u31C0-\u31EF\u3200-\u32FF\u3300-\u33FF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uD7B0-\uD7FF]/.test(
+    /[\u4E00-\u9FFF\u3400-\u4DBF\u3000-\u30FF\uFF00-\uFFEF\u2E80-\u2EFF\u31C0-\u31EF\u3200-\u32FF\u3300-\u33FF]/.test(
       character,
     )
   ) {
@@ -243,44 +247,38 @@ function findLanguageCharsPerToken(
   }
 }
 
-function estimateCjkTokens(text: string, start: number, end: number): number {
+function estimateCjkTokens(text: string, start: number, end: number, kinds: number): number {
   let kanaCount = 0
   let hangulCount = 0
-  let hanziCount = 0
 
   for (let index = start; index < end; index++) {
-    const codePoint = text.codePointAt(index)!
-    if (codePoint > 0xffff) index++
+    const codeUnit = text.charCodeAt(index)
 
-    if (codePoint >= 0x3040 && codePoint <= 0x30ff) kanaCount++
-    else if (isHangulCodePoint(codePoint)) hangulCount++
-    else hanziCount++
+    // The walk has classified every code unit of the segment.
+    if (codeUnit >= 0x3040 && codeUnit <= 0x30ff) kanaCount++
+    else if (CODE_UNIT_KINDS[codeUnit]! & HANGUL) hangulCount++
   }
 
   // One rounding for the whole segment: rounding each script on its own would
   // charge a token for every script boundary in mixed CJK text.
   return Math.ceil(
-    hanziCount / HANZI_CHARS_PER_TOKEN +
+    (countCodePoints(text, start, end, kinds) - kanaCount - hangulCount) / HANZI_CHARS_PER_TOKEN +
       kanaCount / KANA_CHARS_PER_TOKEN +
       hangulCount / HANGUL_CHARS_PER_TOKEN,
   )
 }
 
-function isHangulCodePoint(codePoint: number): boolean {
-  return (
-    (codePoint >= 0xac00 && codePoint <= 0xd7af) ||
-    (codePoint >= 0x1100 && codePoint <= 0x11ff) ||
-    (codePoint >= 0x3130 && codePoint <= 0x318f) ||
-    (codePoint >= 0xa960 && codePoint <= 0xa97f) ||
-    (codePoint >= 0xd7b0 && codePoint <= 0xd7ff)
-  )
-}
+function countCodePoints(text: string, start: number, end: number, kinds: number): number {
+  let count = end - start
 
-function countCodePoints(text: string, start: number, end: number): number {
-  let count = 0
-  for (let index = start; index < end; index++) {
-    if (text.codePointAt(index)! > 0xffff) index++
-    count++
+  if (kinds & EMOJI_CANDIDATE) {
+    for (let index = start; index < end; index++) {
+      if (text.codePointAt(index)! > 0xffff) {
+        index++
+        count--
+      }
+    }
   }
+
   return count
 }
