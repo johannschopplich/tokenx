@@ -11,13 +11,9 @@ export function isWithinTokenLimit(
   if (!text) return tokenLimit >= 0
 
   const walker = new SegmentWalker(text, options)
-  let tokenCount = 0
-  while (walker.next()) {
-    tokenCount += walker.tokenCount
-    if (tokenCount > tokenLimit) return false
-  }
+  walker.next(tokenLimit)
 
-  return tokenCount <= tokenLimit
+  return walker.tokenCount <= tokenLimit
 }
 
 /** Estimates the number of tokens in a text string using heuristic rules. */
@@ -25,10 +21,9 @@ export function estimateTokenCount(text?: string, options?: TokenEstimationOptio
   if (!text) return 0
 
   const walker = new SegmentWalker(text, options)
-  let tokenCount = 0
-  while (walker.next()) tokenCount += walker.tokenCount
+  walker.next(Infinity)
 
-  return tokenCount
+  return walker.tokenCount
 }
 
 /** Extracts a portion of text based on token positions, similar to `Array.prototype.slice()`. */

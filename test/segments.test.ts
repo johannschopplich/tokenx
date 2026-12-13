@@ -74,6 +74,14 @@ describe('segment walk', () => {
       ['中文😀', 3],
     ])
   })
+
+  it('ends a step on the segment that takes the token total past tokenLimit', () => {
+    const text = 'one two\nthree four'
+    const walker = new SegmentWalker(text)
+
+    walker.next(2)
+    expect([text.slice(walker.start, walker.end), walker.tokenCount]).toEqual(['one two\n', 3])
+  })
 })
 
 function collectSegments(text: string): [segment: string, tokenCount: number][] {

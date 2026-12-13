@@ -47,10 +47,11 @@ const CODE_UNIT_KINDS = new Uint8Array(0x10000)
 
 /** The segments it walks tile the text. */
 export class SegmentWalker {
-  /** Text offset of the current segment. */
+  /** Text offset of the first segment the last step walked. */
   start = 0
-  /** Text offset just past the current segment. */
+  /** Text offset just past the last segment it walked. */
   end = 0
+  /** Token total of the last step. */
   tokenCount = 0
 
   private text: string
@@ -64,59 +65,72 @@ export class SegmentWalker {
     this.customLanguageConfigs = options.languageConfigs ?? []
   }
 
-  next(): boolean {
+  /**
+   * Steps through segments until their token total exceeds `tokenLimit`, so
+   * the default takes exactly one segment. A caller that only needs a total
+   * takes one step, which spares it a call per segment.
+   */
+  next(tokenLimit = -1): boolean {
     const { text } = this
     const { length } = text
-    const start = this.end
-    if (start >= length) return false
+    let end = this.end
+    if (end >= length) return false
 
-    let end = start + 1
-    let kinds = getCodeUnitKind(text, start)
+    let kinds = this.previousKinds
+    let tokenCount = 0
+    this.start = end
 
-    if (kinds === WHITESPACE) {
-      let hasStructure = false
-      while (end < length && getCodeUnitKind(text, end) === WHITESPACE) {
-        // Indentation and blank lines cost a token in o200k.
-        if (text.charCodeAt(end - 1) === LINE_FEED) hasStructure = true
-        end++
-      }
+    do {
+      const start = end++
+      const previousKinds = kinds
+      kinds = getCodeUnitKind(text, start)
 
-      // Whitespace without a line break always merges. A line break merges into
-      // a preceding punctuation token but stands on its own after a word.
-      this.tokenCount =
-        hasStructure ||
-        (text.charCodeAt(end - 1) === LINE_FEED &&
-          !(this.previousKinds & (PUNCTUATION | CJK_PUNCTUATION)))
-          ? 1
-          : 0
-    } else {
-      if (kinds < DIGIT) {
-        while (end < length && getCodeUnitKind(text, end) === kinds) end++
-      } else {
-        let nextKind = 0
-        while (end < length) {
-          nextKind = getCodeUnitKind(text, end)
-          if (nextKind < DIGIT) break
-
-          kinds |= nextKind
+      if (kinds === WHITESPACE) {
+        let hasStructure = false
+        while (end < length && getCodeUnitKind(text, end) === WHITESPACE) {
+          // Indentation and blank lines cost a token in o200k.
+          if (text.charCodeAt(end - 1) === LINE_FEED) hasStructure = true
           end++
         }
 
-        // A CJK punctuation run joins the clause before it, so a chunk doesn't
-        // open on a comma or a full stop. Only a clause with CJK in it takes the
-        // run, so a Latin word before fullwidth punctuation keeps its own pricing.
-        if (kinds & CJK && nextKind === CJK_PUNCTUATION) {
-          kinds |= CJK_PUNCTUATION
-          while (end < length && getCodeUnitKind(text, end) === CJK_PUNCTUATION) end++
+        // Whitespace without a line break always merges. A line break merges into
+        // a preceding punctuation token but stands on its own after a word.
+        if (
+          hasStructure ||
+          (text.charCodeAt(end - 1) === LINE_FEED &&
+            !(previousKinds & (PUNCTUATION | CJK_PUNCTUATION)))
+        ) {
+          tokenCount++
         }
-      }
+      } else {
+        if (kinds < DIGIT) {
+          while (end < length && getCodeUnitKind(text, end) === kinds) end++
+        } else {
+          let nextKind = 0
+          while (end < length) {
+            nextKind = getCodeUnitKind(text, end)
+            if (nextKind < DIGIT) break
 
-      this.tokenCount = this.estimateTokens(start, end, kinds)
-    }
+            kinds |= nextKind
+            end++
+          }
+
+          // A CJK punctuation run joins the clause before it, so a chunk doesn't
+          // open on a comma or a full stop. Only a clause with CJK in it takes the
+          // run, so a Latin word before fullwidth punctuation keeps its own pricing.
+          if (kinds & CJK && nextKind === CJK_PUNCTUATION) {
+            kinds |= CJK_PUNCTUATION
+            while (end < length && getCodeUnitKind(text, end) === CJK_PUNCTUATION) end++
+          }
+        }
+
+        tokenCount += this.estimateTokens(start, end, kinds)
+      }
+    } while (tokenCount <= tokenLimit && end < length)
 
     this.previousKinds = kinds
-    this.start = start
     this.end = end
+    this.tokenCount = tokenCount
     return true
   }
 
